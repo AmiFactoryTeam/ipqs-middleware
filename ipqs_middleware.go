@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/go-redis/redis/v8"
 	"github.com/joho/godotenv"
+	"html/template"
 	"io"
 	"log"
 	"net/http"
@@ -116,14 +117,23 @@ func (m *Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		case "html":
 			w.Header().Set("Content-Type", "text/html")
-			w.WriteHeader(403)
-			template, err := os.ReadFile(m.Config.TemplatePath)
+			tmplTemplate, err := os.ReadFile(m.Config.TemplatePath)
 			if err != nil {
 				log.Printf("Failed to read template file: %s", err)
+				w.WriteHeader(500)
+				return
 			}
-			_, err = w.Write(template)
+			tmpl, err := template.New("index").Parse(string(tmplTemplate))
 			if err != nil {
-				log.Printf("Failed to write template to response body: %s", err)
+				log.Printf("Failed to parse template: %s", err)
+				w.WriteHeader(500)
+				return
+			}
+			err = tmpl.Execute(w, nil)
+			if err != nil {
+				log.Printf("Failed to execute template: %s", err)
+				w.WriteHeader(500)
+				return
 			}
 			return
 		default:
