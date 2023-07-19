@@ -30,8 +30,9 @@ type MiddlewareConfig struct {
 }
 
 type Middleware struct {
+	ctx    context.Context
 	next   http.Handler
-	config MiddlewareConfig
+	Config MiddlewareConfig
 	redis  *redis.Client
 }
 
@@ -81,7 +82,7 @@ func NewConfig() MiddlewareConfig {
 	}
 }
 
-func NewMiddleware(next http.Handler) (*Middleware, error) {
+func NewMiddleware(ctx context.Context, next http.Handler) (*Middleware, error) {
 	config := NewConfig()
 
 	redisClient := redis.NewClient(&redis.Options{
@@ -90,8 +91,9 @@ func NewMiddleware(next http.Handler) (*Middleware, error) {
 	})
 
 	return &Middleware{
+		ctx:    ctx,
 		next:   next,
-		config: config,
+		Config: config,
 		redis:  redisClient,
 	}, nil
 }
@@ -99,8 +101,8 @@ func NewMiddleware(next http.Handler) (*Middleware, error) {
 func (m *Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ip := r.RemoteAddr
 
-	if !m.isTrustedIP(ip, r.Context()) {
-		switch m.config.ResponseType {
+	if !m.IsTrustedIP(ip) {
+		switch m.Config.ResponseType {
 		case "json":
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(403)
@@ -115,7 +117,7 @@ func (m *Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case "html":
 			w.Header().Set("Content-Type", "text/html")
 			w.WriteHeader(403)
-			template, err := os.ReadFile(m.config.TemplatePath)
+			template, err := os.ReadFile(m.Config.TemplatePath)
 			if err != nil {
 				log.Printf("Failed to read template file: %s", err)
 			}
@@ -133,10 +135,10 @@ func (m *Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	m.next.ServeHTTP(w, r)
 }
 
-func (m *Middleware) isTrustedIP(ip string, context context.Context) bool {
+func (m *Middleware) IsTrustedIP(ip string) bool {
 	keyIP := "ipqs:" + ip
 
-	res, err := m.redis.Get(context, keyIP).Result()
+	res, err := m.redis.Get(m.ctx, keyIP).Result()
 	if err == redis.Nil {
 		ipqsResult, err := m.fetchIPQS(ip)
 		if err != nil {
@@ -145,19 +147,19 @@ func (m *Middleware) isTrustedIP(ip string, context context.Context) bool {
 		}
 		var rating string
 
-		if ipqsResult.FraudScore < 75 && !ipqsResult.VPN && !ipqsResult.Tor && !ipqsResult.Proxy {
+		if ipqsResult.FraudScore <= 75 && !ipqsResult.VPN && !ipqsResult.Tor && !ipqsResult.Proxy {
 			rating = Acceptable
 		} else {
 			rating = NotAcceptable
 		}
-		m.redis.Set(context, keyIP, rating, m.config.IPCacheTTL)
+		m.redis.Set(m.ctx, keyIP, rating, m.Config.IPCacheTTL)
 		return rating == Acceptable
 	}
 	return res == Acceptable
 }
 
 func (m *Middleware) fetchIPQS(ip string) (*IPQSRecord, error) {
-	url := fmt.Sprintf("https://www.ipqualityscore.com/api/json/ip?%ks&%s&strictness=0&fast=1", m.config.IPQSKey, ip)
+	url := fmt.Sprintf("https://www.ipqualityscore.com/api/json/ip/%s/%s", m.Config.IPQSKey, ip)
 	resp, err := http.Get(url)
 	if err != nil {
 		return nil, err
