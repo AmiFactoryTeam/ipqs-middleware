@@ -25,12 +25,12 @@ const (
 )
 
 type Config struct {
-	IPQSAPIKey    string        `json:"ipqsapi-key"`
-	RespType      ResponseType  `json:"response-type"`
-	MemcacheHost  string        `json:"memcache-host"`
-	MemcachePort  string        `json:"memcache-port"`
-	CacheTTL      time.Duration `json:"cache-ttl"`
-	ErrorPagePath string        `json:"error-page-path,omitempty"`
+	IPQSAPIKey    string       `json:"ipqsapi-key"`
+	RespType      ResponseType `json:"response-type"`
+	MemcacheHost  string       `json:"memcache-host"`
+	MemcachePort  string       `json:"memcache-port"`
+	CacheTTL      string       `json:"cache-ttl"`
+	ErrorPagePath string       `json:"error-page-path,omitempty"`
 }
 
 type IPQSMiddleware struct {
@@ -39,6 +39,7 @@ type IPQSMiddleware struct {
 	mc         *memcache.Client
 	ctx        context.Context
 	ipqsAPIKey string
+	chacheTTL  time.Duration
 	respType   ResponseType
 	config     *Config
 }
@@ -59,7 +60,7 @@ func CreateConfig() *Config {
 	respType := ResponseTypeJson
 	memcacheHost := ""
 	memcachePort := ""
-	ipCacheTTL := time.Minute
+	ipCacheTTL := "1h"
 	templatePath := ""
 
 	return &Config{
@@ -79,7 +80,11 @@ func New(ctx context.Context, next http.Handler, config *Config, name string) (h
 	mc := memcache.New(cacheUrl)
 	err := mc.Ping()
 	if err != nil {
-		os.Stderr.WriteString(fmt.Sprintf("Failed to connect to memchache: %s", err))
+		return nil, fmt.Errorf("failed to connect to memcache: %w", err)
+	}
+	ttl, err := time.ParseDuration(config.CacheTTL)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse cache ttl: %s", err)
 	}
 
 	return &IPQSMiddleware{
@@ -88,6 +93,7 @@ func New(ctx context.Context, next http.Handler, config *Config, name string) (h
 		next:       next,
 		mc:         mc,
 		ipqsAPIKey: config.IPQSAPIKey,
+		chacheTTL:  ttl,
 		config:     config,
 	}, nil
 }
@@ -159,7 +165,7 @@ func (m *IPQSMiddleware) IsTrustedIP(ip string) bool {
 			err = m.mc.Set(&memcache.Item{
 				Key:        keyIP,
 				Value:      []byte(rating),
-				Expiration: int32(m.config.CacheTTL.Seconds()),
+				Expiration: int32(m.chacheTTL.Seconds()),
 			})
 			if err != nil {
 				os.Stderr.WriteString(fmt.Sprintf("Failed to set cache: %s", err))

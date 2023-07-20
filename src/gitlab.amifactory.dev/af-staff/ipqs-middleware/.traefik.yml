@@ -4,9 +4,11 @@ type: middleware
 
 import: gitlab.amifactory.dev/af-staff/ipqs-middleware
 
-summary: '[Demo] Add Request Header'
+summary: "IP Quality Score Middleware"
 
 testData:
-  Headers:
-    X-Demo: test
-    X-URL: '{{URL}}'
+    ipqsapi-key: "your-ipqs-api-key"
+    response-type: "json"
+    memcache-host: "localhost"
+    memcache-port: "11211"
+    cache-ttl: "1h"

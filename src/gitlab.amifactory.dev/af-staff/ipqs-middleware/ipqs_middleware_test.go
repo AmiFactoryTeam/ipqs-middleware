@@ -24,6 +24,7 @@ func TestMiddleware_ServeHTTP(t *testing.T) {
 
 	config := *ipqs.CreateConfig()
 	config.RespType = ipqs.ResponseTypeJson
+	config.CacheTTL = "1h"
 
 	middleware, err := ipqs.New(ctx, testHandler, &config, "IPQSMiddleware")
 	if err != nil {
