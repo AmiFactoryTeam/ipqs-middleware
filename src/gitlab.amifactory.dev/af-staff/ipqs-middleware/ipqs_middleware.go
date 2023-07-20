@@ -103,43 +103,43 @@ func (m *IPQSMiddleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if m.IsTrustedIP(ip) {
 		m.next.ServeHTTP(w, r)
-	}
-
-	switch m.respType {
-	case ResponseTypeJson:
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(403)
-		responseBody := ErrorResponse{
-			Error: "unsecure__network",
-		}
-		err := json.NewEncoder(w).Encode(responseBody)
-		if err != nil {
-			os.Stderr.WriteString(fmt.Sprintf("Failed to encode response body: %s", err))
-		}
-		return
-	case ResponseTypeHtml:
-		w.Header().Set("Content-Type", "text/html")
-		tmplTemplate, err := os.ReadFile(m.config.ErrorPagePath)
-		if err != nil {
-			os.Stderr.WriteString(fmt.Sprintf("Failed to read template file: %s", err))
-			w.WriteHeader(500)
+	} else {
+		switch m.respType {
+		case ResponseTypeJson:
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(403)
+			responseBody := ErrorResponse{
+				Error: "unsecure__network",
+			}
+			err := json.NewEncoder(w).Encode(responseBody)
+			if err != nil {
+				os.Stderr.WriteString(fmt.Sprintf("Failed to encode response body: %s", err))
+			}
+			return
+		case ResponseTypeHtml:
+			w.Header().Set("Content-Type", "text/html")
+			tmplTemplate, err := os.ReadFile(m.config.ErrorPagePath)
+			if err != nil {
+				os.Stderr.WriteString(fmt.Sprintf("Failed to read template file: %s", err))
+				w.WriteHeader(500)
+				return
+			}
+			tmpl, err := template.New("index").Parse(string(tmplTemplate))
+			if err != nil {
+				os.Stderr.WriteString(fmt.Sprintf("Failed to parse template: %s", err))
+				w.WriteHeader(500)
+				return
+			}
+			err = tmpl.Execute(w, nil)
+			if err != nil {
+				os.Stderr.WriteString(fmt.Sprintf("Failed to execute template: %s", err))
+				w.WriteHeader(500)
+				return
+			}
+		default:
+			w.WriteHeader(403)
 			return
 		}
-		tmpl, err := template.New("index").Parse(string(tmplTemplate))
-		if err != nil {
-			os.Stderr.WriteString(fmt.Sprintf("Failed to parse template: %s", err))
-			w.WriteHeader(500)
-			return
-		}
-		err = tmpl.Execute(w, nil)
-		if err != nil {
-			os.Stderr.WriteString(fmt.Sprintf("Failed to execute template: %s", err))
-			w.WriteHeader(500)
-			return
-		}
-	default:
-		w.WriteHeader(403)
-		return
 	}
 }
 
