@@ -1,5 +1,11 @@
+entryPoints:
+  web:
+    address: :80
+
+log:
+  level: DEBUG
+
 experimental:
   localPlugins:
     ipqs:
       moduleName: gitlab.amifactory.dev/af-staff/ipqs-middleware
-
