@@ -1,9 +1,20 @@
 entryPoints:
   web:
-    address: :80
+    address: ":80"
 
 log:
-  level: DEBUG
+  level: INFO
+
+api:
+  insecure: true
+
+accessLog: {}
+
+providers:
+  docker:
+    endpoint: "unix:///var/run/docker.sock"
+    watch: true
+    exposedByDefault: false
 
 experimental:
   localPlugins:
