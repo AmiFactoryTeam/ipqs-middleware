@@ -104,6 +104,7 @@ func (m *IPQSMiddleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if m.IsTrustedIP(ip) {
 		m.next.ServeHTTP(w, r)
+		return
 	} else {
 		switch m.respType {
 		case ResponseTypeJson:
