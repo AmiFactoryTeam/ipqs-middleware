@@ -15,53 +15,27 @@ func TestMiddleware_ServeHTTP(t *testing.T) {
 	})
 
 	reqUntrusted := httptest.NewRequest("GET", "/", nil)
-	reqUntrusted.RemoteAddr = "91.235.69.206:1234"
+	reqUntrusted.RemoteAddr = "23.254.11.126:1234"
 
 	reqTrusted := httptest.NewRequest("GET", "/", nil)
-	reqTrusted.RemoteAddr = "127.0.0.1:1234"
+	reqTrusted.RemoteAddr = "91.235.69.206:1234"
 
 	rr := httptest.NewRecorder()
 
-	middleware, err := ipqs.NewMiddleware(ctx, testHandler)
+	config := *ipqs.CreateConfig()
+	config.RespType = ipqs.ResponseTypeJson
+
+	middleware, err := ipqs.New(ctx, testHandler, &config, "IPQSMiddleware")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	middleware.Config.ResponseType = "json"
 	middleware.ServeHTTP(rr, reqUntrusted)
-	if rr.Code != http.StatusOK {
+	if rr.Code != http.StatusForbidden {
 		t.Errorf("Expected status 403, got %d", rr.Code)
 	}
-
-	middleware.Config.ResponseType = "json"
 	middleware.ServeHTTP(rr, reqTrusted)
 	if rr.Code != http.StatusOK {
 		t.Errorf("Expected status 200, got %d", rr.Code)
-	}
-}
-
-func TestMiddleware_isTrustedIP(t *testing.T) {
-	ctx := context.Background()
-	testHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-	middleware, _ := ipqs.NewMiddleware(ctx, testHandler)
-
-	untrustedIP := "127.0.0.1"
-	isTrusted := middleware.IsTrustedIP(untrustedIP)
-	if isTrusted {
-		t.Errorf("Expected untrusted IP to return false, got true")
-	}
-
-	trustedIP := "91.235.69.206"
-
-	isTrusted = middleware.IsTrustedIP(trustedIP)
-	if !isTrusted {
-		t.Errorf("Expected trusted IP to return true, got false")
-	}
-
-	isTrusted = middleware.IsTrustedIP(trustedIP)
-	if !isTrusted {
-		t.Errorf("Expected trusted IP to return true, got false")
 	}
 }

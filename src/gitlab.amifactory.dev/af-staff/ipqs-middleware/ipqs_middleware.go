@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/bradfitz/gomemcache/memcache"
+	"html/template"
 	"io"
-	"log"
 	"net/http"
-	"strconv"
+	"os"
 	"time"
 )
 
@@ -27,8 +27,8 @@ const (
 type Config struct {
 	IPQSAPIKey    string
 	RespType      ResponseType
-	RedisHost     string
-	RedisPort     string
+	MemcacheHost  string
+	MemcachePort  string
 	RedisDB       int
 	CacheTTL      time.Duration
 	ErrorPagePath string
@@ -38,8 +38,10 @@ type IPQSMiddleware struct {
 	name       string
 	next       http.Handler
 	mc         *memcache.Client
+	ctx        context.Context
 	ipqsAPIKey string
 	respType   ResponseType
+	config     *Config
 }
 
 type IPQSRecord struct {
@@ -54,61 +56,40 @@ type ErrorResponse struct {
 }
 
 func CreateConfig() *Config {
-	//err := godotenv.Load()
-	//if err != nil {
-	//	log.Fatal("Error loading .env file")
-	//}
-
-	ipqsKey := "" //os.Getenv("IPQS_KEY")
-	//respType := os.Getenv("RESPONSE_TYPE")
-	redisHost := "127.0.0.1"  // os.Getenv("REDIS_HOST")
-	redisPort := "6379"       // os.Getenv("REDIS_PORT")
-	redisDBStr := "0"         // os.Getenv("REDIS_DB")
-	ipCacheTTL := time.Minute // os.Getenv("IP_CACHE_TTL")
-	templatePath := ""        //os.Getenv("TEMPLATE_PATH")
-
-	redisDB, err := strconv.Atoi(redisDBStr)
-	if err != nil {
-		panic("Failed to parse REDIS_DB.")
-	}
-
-	//ipCacheTTL, err := time.ParseDuration(ipCacheTTLStr)
-	//if err != nil {
-	//	panic("Failed to parse IP_CACHE_TTL.")
-	//}
+	ipqsKey := "VCHGLq4UIsN9zOegXUySYD9q7XxdRHE5"
+	respType := ResponseTypeJson
+	memcacheHost := "localhost"
+	memcachePort := "11211"
+	ipCacheTTL := time.Minute
+	templatePath := ""
 
 	return &Config{
-		IPQSAPIKey: ipqsKey,
-		//RespType:      respType,
-		RedisHost:     redisHost,
-		RedisPort:     redisPort,
-		RedisDB:       redisDB,
+		IPQSAPIKey:    ipqsKey,
+		RespType:      respType,
+		MemcacheHost:  memcacheHost,
+		MemcachePort:  memcachePort,
 		CacheTTL:      ipCacheTTL,
 		ErrorPagePath: templatePath,
 	}
 }
 
 func New(ctx context.Context, next http.Handler, config *Config, name string) (http.Handler, error) {
-	//config := NewConfig()
 
-	mc := memcache.New("memcached:11211")
-	//mc.Set(&memcache.Item{Key: "foo", Value: []byte("my value")})
+	cacheUrl := fmt.Sprintf("%s:%s", config.MemcacheHost, config.MemcachePort)
 
-	//_, _ = mc.Get("foo")
-
-	//redisClient := redis.NewClient(&redis.Options{
-	//	Addr: config.RedisHost + ":" + config.RedisPort,
-	//	DB:   config.RedisDB,
-	//})
+	mc := memcache.New(cacheUrl)
+	err := mc.Ping()
+	if err != nil {
+		os.Stderr.WriteString(fmt.Sprintf("Failed to connect to memchache: %s", err))
+	}
 
 	return &IPQSMiddleware{
-		//ctx:    ctx,
+		ctx:        ctx,
 		name:       name,
 		next:       next,
 		mc:         mc,
 		ipqsAPIKey: config.IPQSAPIKey,
-		//Config: config,
-		//redis:  redisClient,
+		config:     config,
 	}, nil
 }
 
@@ -117,11 +98,10 @@ func (m *IPQSMiddleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if m.IsTrustedIP(ip) {
 		m.next.ServeHTTP(w, r)
-		return
 	}
 
 	switch m.respType {
-	case "json":
+	case ResponseTypeJson:
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(403)
 		responseBody := ErrorResponse{
@@ -129,60 +109,70 @@ func (m *IPQSMiddleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		err := json.NewEncoder(w).Encode(responseBody)
 		if err != nil {
-			log.Printf("Failed to encode response body: %s", err)
+			os.Stderr.WriteString(fmt.Sprintf("Failed to encode response body: %s", err))
 		}
 		return
-	case "html":
+	case ResponseTypeHtml:
 		w.Header().Set("Content-Type", "text/html")
-		//tmplTemplate, err := os.ReadFile(m.Config.ErrorPagePath)
-		//if err != nil {
-		//	log.Printf("Failed to read template file: %s", err)
-		//	w.WriteHeader(500)
-		//	return
-		//}
-		//tmpl, err := template.New("index").Parse(string(tmplTemplate))
-		//if err != nil {
-		//	log.Printf("Failed to parse template: %s", err)
-		//	w.WriteHeader(500)
-		//	return
-		//}
-		//err = tmpl.Execute(w, nil)
-		//if err != nil {
-		//	log.Printf("Failed to execute template: %s", err)
-		//	w.WriteHeader(500)
-		//	return
-		//}
-		return
+		tmplTemplate, err := os.ReadFile(m.config.ErrorPagePath)
+		if err != nil {
+			os.Stderr.WriteString(fmt.Sprintf("Failed to read template file: %s", err))
+			w.WriteHeader(500)
+			return
+		}
+		tmpl, err := template.New("index").Parse(string(tmplTemplate))
+		if err != nil {
+			os.Stderr.WriteString(fmt.Sprintf("Failed to parse template: %s", err))
+			w.WriteHeader(500)
+			return
+		}
+		err = tmpl.Execute(w, nil)
+		if err != nil {
+			os.Stderr.WriteString(fmt.Sprintf("Failed to execute template: %s", err))
+			w.WriteHeader(500)
+			return
+		}
 	default:
 		w.WriteHeader(403)
 		return
 	}
-
-	m.next.ServeHTTP(w, r)
 }
 
 func (m *IPQSMiddleware) IsTrustedIP(ip string) bool {
-	//keyIP := "ipqs:" + ip
+	keyIP := "ipqs:" + ip
 
-	//var ctx = context.TODO()
-	//res, err := m.redis.Get(ctx, keyIP).Result()
-	//if err == redis.Nil {
-	//	ipqsResult, err := m.fetchIPQS(ip)
-	//	if err != nil {
-	//		log.Printf("Failed to fetch IPQS record: %s", err)
-	//		return false
-	//	}
-	//	var rating string
-	//
-	//	if ipqsResult.FraudScore <= 75 && !ipqsResult.VPN && !ipqsResult.Tor && !ipqsResult.Proxy {
-	//		rating = Acceptable
-	//	} else {
-	//		rating = NotAcceptable
-	//	}
-	//	m.redis.Set(ctx, keyIP, rating, m.Config.CacheTTL)
-	//	return rating == Acceptable
-	//}
-	return false //res == Acceptable
+	res, err := m.mc.Get(keyIP)
+	if err != nil {
+		switch err {
+		case memcache.ErrCacheMiss:
+			ipqsResult, err := m.fetchIPQS(ip)
+			if err != nil {
+				os.Stderr.WriteString(fmt.Sprintf("Failed to fetch IPQS record: %s", err))
+				return false
+			}
+			var rating string
+
+			if ipqsResult.FraudScore <= 75 && !ipqsResult.VPN && !ipqsResult.Tor && !ipqsResult.Proxy {
+				rating = Acceptable
+			} else {
+				rating = NotAcceptable
+			}
+			err = m.mc.Set(&memcache.Item{
+				Key:        keyIP,
+				Value:      []byte(rating),
+				Expiration: int32(m.config.CacheTTL.Seconds()),
+			})
+			if err != nil {
+				os.Stderr.WriteString(fmt.Sprintf("Failed to set cache: %s", err))
+			}
+			return rating == Acceptable
+		default:
+			os.Stderr.WriteString(fmt.Sprintf("Failed to get cache: %s", err))
+			return false
+		}
+
+	}
+	return string(res.Value) == Acceptable
 }
 
 func (m *IPQSMiddleware) fetchIPQS(ip string) (*IPQSRecord, error) {
@@ -194,7 +184,7 @@ func (m *IPQSMiddleware) fetchIPQS(ip string) (*IPQSRecord, error) {
 	defer func(Body io.ReadCloser) {
 		err := Body.Close()
 		if err != nil {
-			log.Printf("Failed to close response body: %s", err)
+			os.Stderr.WriteString(fmt.Sprintf("Failed to close response body: %s", err))
 		}
 	}(resp.Body)
 
@@ -213,7 +203,7 @@ func (m *IPQSMiddleware) fetchIPQS(ip string) (*IPQSRecord, error) {
 		return nil, err
 	}
 
-	log.Printf("IPQS response: %+v", ipqsResponse)
+	os.Stdout.WriteString(fmt.Sprintf("IPQS response: %+v", ipqsResponse))
 
 	return &ipqsResponse, nil
 }
