@@ -15,6 +15,11 @@ type MemcacheStorage struct {
 	mcUrl string
 }
 
+type InMemoryStorage struct {
+	data map[string]string
+	mu   sync.RWMutex
+}
+
 func NewMemcacheStorage(mcUrl string) *MemcacheStorage {
 	return &MemcacheStorage{
 		mcUrl: mcUrl,
@@ -37,11 +42,6 @@ func (ms *MemcacheStorage) Set(key, value string, expiration time.Duration) erro
 		Value:      []byte(value),
 		Expiration: int32(expiration.Seconds()),
 	})
-}
-
-type InMemoryStorage struct {
-	data map[string]string
-	mu   sync.RWMutex
 }
 
 func NewInMemoryStorage() *InMemoryStorage {
