@@ -36,15 +36,13 @@ type Config struct {
 }
 
 type IPQSMiddleware struct {
-	name string
-	next http.Handler
-	//mc   *memcache.Client
-	//ctx        context.Context
-	ipqsAPIKey string
-	chacheTTL  time.Duration
-	respType   ResponseType
-	//config     *Config
-	cacheUrl      string
+	name          string
+	next          http.Handler
+	ctx           context.Context
+	ipqsAPIKey    string
+	chacheTTL     time.Duration
+	respType      ResponseType
+	storage       Storage
 	ErrorPagePath string
 }
 
@@ -80,13 +78,15 @@ func CreateConfig() *Config {
 func New(ctx context.Context, next http.Handler, config *Config, name string) (http.Handler, error) {
 	os.Stdout.WriteString("New Is Called\n")
 
-	cacheUrl := fmt.Sprintf("%s:%s", config.MemcacheHost, config.MemcachePort)
+	var storage Storage
 
-	mc := memcache.New(cacheUrl)
-	err := mc.Ping()
-	if err != nil {
-		return nil, fmt.Errorf("failed to connect to memcache: %w", err)
+	if config.MemcachePort == "" || config.MemcacheHost == "" {
+		storage = NewInMemoryStorage()
+	} else {
+		cacheUrl := fmt.Sprintf("%s:%s", config.MemcacheHost, config.MemcachePort)
+		storage = NewMemcacheStorage(cacheUrl)
 	}
+
 	ttl, err := time.ParseDuration(config.CacheTTL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse cache ttl: %s", err)
@@ -95,16 +95,13 @@ func New(ctx context.Context, next http.Handler, config *Config, name string) (h
 	os.Stdout.WriteString(fmt.Sprintf("New Is Ok %v\n", config))
 
 	m := IPQSMiddleware{
-
-		//ctx:        ctx,
-		name:     name,
-		next:     next,
-		respType: config.RespType,
-		//mc:         mc,
-		ipqsAPIKey: config.IPQSAPIKey,
-		chacheTTL:  ttl,
-		//config:     config,
-		cacheUrl:      cacheUrl,
+		ctx:           ctx,
+		name:          name,
+		next:          next,
+		respType:      config.RespType,
+		ipqsAPIKey:    config.IPQSAPIKey,
+		chacheTTL:     ttl,
+		storage:       storage,
 		ErrorPagePath: config.ErrorPagePath,
 	}
 
@@ -113,8 +110,6 @@ func New(ctx context.Context, next http.Handler, config *Config, name string) (h
 
 func (m *IPQSMiddleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	os.Stderr.WriteString("Hello!")
-
-	//ip := r.RemoteAddr
 
 	ip, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -160,7 +155,6 @@ func (m *IPQSMiddleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		default:
-			panic(m.respType)
 			w.WriteHeader(403)
 			return
 		}
@@ -170,9 +164,7 @@ func (m *IPQSMiddleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (m *IPQSMiddleware) IsTrustedIP(ip string) bool {
 	keyIP := "ipqs:" + ip
 
-	mc := memcache.New(m.cacheUrl)
-
-	res, err := mc.Get(keyIP)
+	res, err := m.storage.Get(keyIP)
 	if err != nil {
 		os.Stderr.WriteString(fmt.Sprintf("Err %v", err))
 		switch err {
@@ -189,11 +181,7 @@ func (m *IPQSMiddleware) IsTrustedIP(ip string) bool {
 			} else {
 				rating = NotAcceptable
 			}
-			err = mc.Set(&memcache.Item{
-				Key:        keyIP,
-				Value:      []byte(rating),
-				Expiration: int32(m.chacheTTL.Seconds()),
-			})
+			err = m.storage.Set(keyIP, rating, m.chacheTTL)
 			if err != nil {
 				os.Stderr.WriteString(fmt.Sprintf("Failed to set cache: %s", err))
 			}
@@ -205,7 +193,7 @@ func (m *IPQSMiddleware) IsTrustedIP(ip string) bool {
 		}
 
 	}
-	return string(res.Value) == Acceptable
+	return string(res) == Acceptable
 }
 
 func (m *IPQSMiddleware) fetchIPQS(ip string) (*IPQSRecord, error) {
