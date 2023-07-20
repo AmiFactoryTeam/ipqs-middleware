@@ -25,13 +25,12 @@ const (
 )
 
 type Config struct {
-	IPQSAPIKey    string
-	RespType      ResponseType
-	MemcacheHost  string
-	MemcachePort  string
-	RedisDB       int
-	CacheTTL      time.Duration
-	ErrorPagePath string
+	IPQSAPIKey    string        `json:"ipqsapi-key"`
+	RespType      ResponseType  `json:"response-type"`
+	MemcacheHost  string        `json:"memcache-host"`
+	MemcachePort  string        `json:"memcache-port"`
+	CacheTTL      time.Duration `json:"cache-ttl"`
+	ErrorPagePath string        `json:"error-page-path,omitempty"`
 }
 
 type IPQSMiddleware struct {
@@ -56,10 +55,10 @@ type ErrorResponse struct {
 }
 
 func CreateConfig() *Config {
-	ipqsKey := "VCHGLq4UIsN9zOegXUySYD9q7XxdRHE5"
+	ipqsKey := ""
 	respType := ResponseTypeJson
-	memcacheHost := "localhost"
-	memcachePort := "11211"
+	memcacheHost := ""
+	memcachePort := ""
 	ipCacheTTL := time.Minute
 	templatePath := ""
 
