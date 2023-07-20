@@ -1,0 +1,12 @@
+displayName: IPQS Plugin
+type: middleware
+#iconPath: .assets/icon.png
+
+import: gitlab.amifactory.dev/af-staff/ipqs-middleware
+
+summary: '[Demo] Add Request Header'
+
+testData:
+  Headers:
+    X-Demo: test
+    X-URL: '{{URL}}'
