@@ -80,7 +80,17 @@ func New(ctx context.Context, next http.Handler, config *Config, name string) (h
 
 	var storage Storage
 
-	if config.MemcachePort == "" || config.MemcacheHost == "" {
+	if config.MemcacheHost == "" || config.MemcachePort == "" {
+		var cause string
+		if config.MemcacheHost == "" {
+			cause = "memcache host is empty"
+		} else {
+			cause = "memcache port is empty"
+		}
+		return nil, fmt.Errorf("failed to configure memcache: %s", cause)
+	}
+
+	if config.MemcachePort == "" && config.MemcacheHost == "" {
 		storage = NewInMemoryStorage()
 	} else {
 		cacheUrl := fmt.Sprintf("%s:%s", config.MemcacheHost, config.MemcachePort)
