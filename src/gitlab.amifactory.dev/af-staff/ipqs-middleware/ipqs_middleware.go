@@ -74,6 +74,7 @@ func CreateConfig() *Config {
 }
 
 func New(ctx context.Context, next http.Handler, config *Config, name string) (http.Handler, error) {
+	os.Stdout.WriteString("New Is Called")
 
 	cacheUrl := fmt.Sprintf("%s:%s", config.MemcacheHost, config.MemcachePort)
 
