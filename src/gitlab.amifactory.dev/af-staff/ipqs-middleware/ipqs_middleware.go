@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"fmt"
-	"github.com/bradfitz/gomemcache/memcache"
 	"html/template"
 	"net/http"
 	"os"
@@ -40,7 +39,7 @@ type IPQSMiddleware struct {
 	next          http.Handler
 	ctx           context.Context
 	ipqsAPIKey    string
-	chacheTTL     time.Duration
+	cacheTTL      time.Duration
 	respType      ResponseType
 	storage       Storage
 	ErrorPagePath string
@@ -110,7 +109,7 @@ func New(ctx context.Context, next http.Handler, config *Config, name string) (h
 		next:          next,
 		respType:      config.RespType,
 		ipqsAPIKey:    config.IPQSAPIKey,
-		chacheTTL:     ttl,
+		cacheTTL:      ttl,
 		storage:       storage,
 		ErrorPagePath: config.ErrorPagePath,
 	}
@@ -178,7 +177,7 @@ func (m *IPQSMiddleware) IsTrustedIP(ip string) bool {
 	if err != nil {
 		os.Stderr.WriteString(fmt.Sprintf("Err %v", err))
 		switch err {
-		case memcache.ErrCacheMiss:
+		case ErrKeyIsMissed:
 			ipqsResult, err := m.fetchIPQS(ip)
 			if err != nil {
 				os.Stderr.WriteString(fmt.Sprintf("Failed to fetch IPQS record: %s", err))
@@ -191,7 +190,7 @@ func (m *IPQSMiddleware) IsTrustedIP(ip string) bool {
 			} else {
 				rating = NotAcceptable
 			}
-			err = m.storage.Set(keyIP, rating, m.chacheTTL)
+			err = m.storage.Set(keyIP, rating, m.cacheTTL)
 			if err != nil {
 				os.Stderr.WriteString(fmt.Sprintf("Failed to set cache: %s", err))
 			}
@@ -203,7 +202,7 @@ func (m *IPQSMiddleware) IsTrustedIP(ip string) bool {
 		}
 
 	}
-	return string(res) == Acceptable
+	return res == Acceptable
 }
 
 func (m *IPQSMiddleware) fetchIPQS(ip string) (*IPQSRecord, error) {

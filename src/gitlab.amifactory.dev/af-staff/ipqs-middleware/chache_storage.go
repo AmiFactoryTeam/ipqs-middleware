@@ -7,7 +7,7 @@ import (
 )
 
 type Storage interface {
-	Get(key string) (string, error)
+	Get(key string) (interface{}, error)
 	Set(key, value string, expiration time.Duration) error
 }
 
@@ -26,22 +26,26 @@ func NewMemcacheStorage(mcUrl string) *MemcacheStorage {
 	}
 }
 
-func (ms *MemcacheStorage) Get(key string) (string, error) {
+func (ms *MemcacheStorage) Get(key string) (interface{}, error) {
 	c := memcache.New(ms.mcUrl)
 	item, err := c.Get(key)
 	if err != nil {
-		return "", err
+		return nil, ErrKeyIsMissed
 	}
 	return string(item.Value), nil
 }
 
 func (ms *MemcacheStorage) Set(key, value string, expiration time.Duration) error {
 	c := memcache.New(ms.mcUrl)
-	return c.Set(&memcache.Item{
+	err := c.Set(&memcache.Item{
 		Key:        key,
 		Value:      []byte(value),
 		Expiration: int32(expiration.Seconds()),
 	})
+	if err != nil {
+		return ErrKeyNotSet
+	}
+	return nil
 }
 
 func NewInMemoryStorage() *InMemoryStorage {
@@ -50,13 +54,13 @@ func NewInMemoryStorage() *InMemoryStorage {
 	}
 }
 
-func (ims *InMemoryStorage) Get(key string) (string, error) {
+func (ims *InMemoryStorage) Get(key string) (interface{}, error) {
 	ims.mu.RLock()
 	defer ims.mu.RUnlock()
 
 	value, ok := ims.data[key]
 	if !ok {
-		return "", memcache.ErrCacheMiss
+		return nil, ErrKeyIsMissed
 	}
 	return value, nil
 }
