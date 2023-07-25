@@ -192,8 +192,6 @@ func (m *IPQSMiddleware) fetchIPQS(ip string) (*IPQSRecord, error) {
 		return nil, err
 	}
 
-	os.Stdout.WriteString(fmt.Sprintf("IPQS response: %+v\n", ipqsResponse))
-
 	return &ipqsResponse, nil
 }
 
