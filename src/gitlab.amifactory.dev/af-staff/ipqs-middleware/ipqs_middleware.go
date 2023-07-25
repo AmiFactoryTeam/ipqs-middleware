@@ -124,7 +124,7 @@ func (m *IPQSMiddleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	default:
-		w.WriteHeader(403)
+		m.sendJsonErrorResponse(w, http.StatusForbidden, "unsecure__network")
 		return
 	}
 }
