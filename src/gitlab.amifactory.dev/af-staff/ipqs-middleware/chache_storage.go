@@ -16,8 +16,13 @@ type MemcacheStorage struct {
 }
 
 type InMemoryStorage struct {
-	data map[string]string
+	data map[string]CachedValue
 	mu   sync.RWMutex
+}
+
+type CachedValue struct {
+	Value     string
+	ExpiresAt time.Time
 }
 
 func NewMemcacheStorage(mcUrl string) *MemcacheStorage {
@@ -50,7 +55,7 @@ func (ms *MemcacheStorage) Set(key, value string, expiration time.Duration) erro
 
 func NewInMemoryStorage() *InMemoryStorage {
 	return &InMemoryStorage{
-		data: make(map[string]string),
+		data: make(map[string]CachedValue),
 	}
 }
 
@@ -62,13 +67,24 @@ func (ims *InMemoryStorage) Get(key string) (interface{}, error) {
 	if !ok {
 		return nil, ErrKeyIsMissed
 	}
-	return value, nil
+
+	if value.ExpiresAt.Before(time.Now()) {
+		delete(ims.data, key)
+		return nil, ErrKeyIsMissed
+	}
+
+	return value.Value, nil
 }
 
 func (ims *InMemoryStorage) Set(key, value string, expiration time.Duration) error {
 	ims.mu.Lock()
 	defer ims.mu.Unlock()
 
-	ims.data[key] = value
+	newCachedValue := CachedValue{
+		Value:     value,
+		ExpiresAt: time.Now().Add(expiration),
+	}
+
+	ims.data[key] = newCachedValue
 	return nil
 }

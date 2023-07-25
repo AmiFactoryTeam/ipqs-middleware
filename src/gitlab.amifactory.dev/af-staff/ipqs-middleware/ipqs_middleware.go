@@ -3,12 +3,12 @@ package ipqs_middleware
 import (
 	"context"
 	"encoding/json"
+	"html/template"
 	"io"
 	"net"
 	"time"
 
 	"fmt"
-	"html/template"
 	"net/http"
 	"os"
 )
@@ -57,43 +57,24 @@ type ErrorResponse struct {
 }
 
 func CreateConfig() *Config {
-	ipqsKey := ""
-	respType := ResponseTypeJson
-	memcacheHost := ""
-	memcachePort := ""
-	ipCacheTTL := "1h"
-	templatePath := ""
-
 	return &Config{
-		IPQSAPIKey:    ipqsKey,
-		RespType:      respType,
-		MemcacheHost:  memcacheHost,
-		MemcachePort:  memcachePort,
-		CacheTTL:      ipCacheTTL,
-		ErrorPagePath: templatePath,
+		IPQSAPIKey:    "",
+		RespType:      ResponseTypeJson,
+		MemcacheHost:  "",
+		MemcachePort:  "",
+		CacheTTL:      "1h",
+		ErrorPagePath: "",
 	}
 }
 
 func New(ctx context.Context, next http.Handler, config *Config, name string) (http.Handler, error) {
-	os.Stdout.WriteString("New Is Called\n")
-
 	var storage Storage
 
-	if config.MemcacheHost == "" || config.MemcachePort == "" {
-		var cause string
-		if config.MemcacheHost == "" {
-			cause = "memcache host is empty"
-		} else {
-			cause = "memcache port is empty"
-		}
-		return nil, fmt.Errorf("failed to configure memcache: %s", cause)
-	}
-
-	if config.MemcachePort == "" && config.MemcacheHost == "" {
-		storage = NewInMemoryStorage()
-	} else {
+	if config.MemcachePort != "" && config.MemcacheHost != "" {
 		cacheUrl := fmt.Sprintf("%s:%s", config.MemcacheHost, config.MemcachePort)
 		storage = NewMemcacheStorage(cacheUrl)
+	} else {
+		storage = NewInMemoryStorage()
 	}
 
 	ttl, err := time.ParseDuration(config.CacheTTL)
@@ -101,7 +82,9 @@ func New(ctx context.Context, next http.Handler, config *Config, name string) (h
 		return nil, fmt.Errorf("failed to parse cache ttl: %s", err)
 	}
 
-	os.Stdout.WriteString(fmt.Sprintf("New Is Ok %v\n", config))
+	if config.RespType == ResponseTypeHtml && config.ErrorPagePath == "" {
+		config.RespType = ResponseTypeJson
+	}
 
 	m := IPQSMiddleware{
 		ctx:           ctx,
@@ -118,8 +101,6 @@ func New(ctx context.Context, next http.Handler, config *Config, name string) (h
 }
 
 func (m *IPQSMiddleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	os.Stderr.WriteString("Hello!")
-
 	ip, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		os.Stderr.WriteString("Fail to get remote IP")
@@ -127,50 +108,28 @@ func (m *IPQSMiddleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if m.IsTrustedIP(ip) {
+	if m.isTrustedIP(ip) {
 		m.next.ServeHTTP(w, r)
 		return
-	} else {
-		switch m.respType {
-		case ResponseTypeJson:
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(403)
-			responseBody := ErrorResponse{
-				Error: []string{"unsecure__network"},
-			}
-			err := json.NewEncoder(w).Encode(responseBody)
-			if err != nil {
-				os.Stderr.WriteString(fmt.Sprintf("Failed to encode response body: %s", err))
-			}
-			return
-		case ResponseTypeHtml:
-			w.Header().Set("Content-Type", "text/html")
-			tmplTemplate, err := os.ReadFile(m.ErrorPagePath)
-			if err != nil {
-				os.Stderr.WriteString(fmt.Sprintf("Failed to read template file: %s", err))
-				w.WriteHeader(500)
-				return
-			}
-			tmpl, err := template.New("index").Parse(string(tmplTemplate))
-			if err != nil {
-				os.Stderr.WriteString(fmt.Sprintf("Failed to parse template: %s", err))
-				w.WriteHeader(500)
-				return
-			}
-			err = tmpl.Execute(w, nil)
-			if err != nil {
-				os.Stderr.WriteString(fmt.Sprintf("Failed to execute template: %s", err))
-				w.WriteHeader(500)
-				return
-			}
-		default:
-			w.WriteHeader(403)
-			return
+	}
+
+	switch m.respType {
+	case ResponseTypeJson:
+		m.sendJsonErrorResponse(w, http.StatusForbidden, "unsecure__network")
+		return
+	case ResponseTypeHtml:
+		err := m.sendHTMLErrorResponse(w, http.StatusForbidden)
+		if err != nil {
+			m.sendJsonErrorResponse(w, http.StatusForbidden, "unsecure__network")
 		}
+		return
+	default:
+		w.WriteHeader(403)
+		return
 	}
 }
 
-func (m *IPQSMiddleware) IsTrustedIP(ip string) bool {
+func (m *IPQSMiddleware) isTrustedIP(ip string) bool {
 	keyIP := "ipqs:" + ip
 
 	res, err := m.storage.Get(keyIP)
@@ -211,8 +170,8 @@ func (m *IPQSMiddleware) fetchIPQS(ip string) (*IPQSRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func(Body io.ReadCloser) {
-		err := Body.Close()
+	defer func(body io.ReadCloser) {
+		err := body.Close()
 		if err != nil {
 			os.Stderr.WriteString(fmt.Sprintf("Failed to close response body: %s", err))
 		}
@@ -233,7 +192,42 @@ func (m *IPQSMiddleware) fetchIPQS(ip string) (*IPQSRecord, error) {
 		return nil, err
 	}
 
-	os.Stdout.WriteString(fmt.Sprintf("IPQS response: %+v", ipqsResponse))
+	os.Stdout.WriteString(fmt.Sprintf("IPQS response: %+v\n", ipqsResponse))
 
 	return &ipqsResponse, nil
+}
+
+func (m *IPQSMiddleware) sendJsonErrorResponse(w http.ResponseWriter, statusCode int, errorMessage string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(statusCode)
+
+	responseBody := ErrorResponse{
+		Error: []string{errorMessage},
+	}
+
+	err := json.NewEncoder(w).Encode(responseBody)
+	if err != nil {
+		os.Stderr.WriteString(fmt.Sprintf("Failed to encode error response: %s", err))
+	}
+}
+
+func (m *IPQSMiddleware) sendHTMLErrorResponse(w http.ResponseWriter, statusCode int) error {
+	w.Header().Set("Content-Type", "text/html")
+	tmplTemplate, err := os.ReadFile(m.ErrorPagePath)
+	if err != nil {
+		os.Stderr.WriteString(fmt.Sprintf("Failed to read template file: %s", err))
+		return err
+	}
+	tmpl, err := template.New("index").Parse(string(tmplTemplate))
+	if err != nil {
+		os.Stderr.WriteString(fmt.Sprintf("Failed to parse template: %s", err))
+		return err
+	}
+	err = tmpl.Execute(w, nil)
+	if err != nil {
+		os.Stderr.WriteString(fmt.Sprintf("Failed to execute template: %s", err))
+		return err
+	}
+	w.WriteHeader(statusCode)
+	return nil
 }
