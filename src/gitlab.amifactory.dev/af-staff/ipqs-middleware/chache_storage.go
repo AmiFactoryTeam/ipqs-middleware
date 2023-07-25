@@ -40,7 +40,7 @@ func (ms *MemcacheStorage) Get(key string) (interface{}, error) {
 	return string(item.Value), nil
 }
 
-func (ms *MemcacheStorage) Set(key, value string, expiration time.Duration) error {
+func (ms *MemcacheStorage) Set(key string, value string, expiration time.Duration) error {
 	c := memcache.New(ms.mcUrl)
 	err := c.Set(&memcache.Item{
 		Key:        key,
@@ -76,7 +76,7 @@ func (ims *InMemoryStorage) Get(key string) (interface{}, error) {
 	return value.Value, nil
 }
 
-func (ims *InMemoryStorage) Set(key, value string, expiration time.Duration) error {
+func (ims *InMemoryStorage) Set(key string, value string, expiration time.Duration) error {
 	ims.mu.Lock()
 	defer ims.mu.Unlock()
 
