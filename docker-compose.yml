@@ -1,0 +1,42 @@
+version: '3'
+
+services:
+  reverse-proxy:
+    # The official v2 Traefik docker image
+    image: traefik:v2.6.7
+    # Enables the web UI and tells Traefik to listen to docker
+#    command: --api.insecure=true --providers.docker=true
+    ports:
+      # The HTTP port
+      - "80:80"
+      # The Web UI (enabled by --api.insecure=true)
+      - "8080:8080"
+    volumes:
+      # So that Traefik can listen to the Docker events
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./traefik.yml:/etc/traefik/traefik.yml
+      - ./:/plugins-local/
+  memcached:
+    # A container that exposes an API to show its IP address
+    image: memcached:1.6-alpine
+    ports:
+      - "11211:11211"
+
+
+  whoami:
+    # A container that exposes an API to show its IP address
+    image: traefik/whoami
+    labels:
+      - "traefik.enable=true"
+
+      - "traefik.http.routers.whoami.rule=Host(`whoami.docker.localhost`)"
+      - "traefik.http.routers.whoami.entrypoints=web"
+      - "traefik.http.routers.whoami.middlewares=ipqs-middleware"
+
+      # traefik.http.middlewares.<middleware_name>.plugin.<plugin_name>.<config_name>=<config_value>
+      - "traefik.http.middlewares.ipqs-middleware.plugin.ipqs"
+      - "traefik.http.middlewares.ipqs-middleware.plugin.ipqs.ipqsapiKey=VCHGLq4UIsN9zOegXUySYD9q7XxdRHE5"
+      - "traefik.http.middlewares.ipqs-middleware.plugin.ipqs.responseType=json"
+      - "traefik.http.middlewares.ipqs-middleware.plugin.ipqs.memcacheHost=memcached"
+      - "traefik.http.middlewares.ipqs-middleware.plugin.ipqs.memcachePort=11211"
+      - "traefik.http.middlewares.ipqs-middleware.plugin.ipqs.cacheTTL=1h"

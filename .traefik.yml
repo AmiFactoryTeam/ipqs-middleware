@@ -1,0 +1,4 @@
+name: IPQS Middleware
+type: middleware
+import: ipqs-middleware
+summary: IP Quality Score
