@@ -1,7 +1,7 @@
 displayName: IPQS Plugin
 type: middleware
 
-import: gitlab.amifactory.network/af-staff/ipqs-middleware
+import: gitlab.amifactory.network/af-stuff/ipqs-middleware
 
 summary: "IP Quality Score Middleware"
 
