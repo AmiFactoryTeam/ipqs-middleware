@@ -1,4 +1,13 @@
-name: IPQS Middleware
+displayName: IPQS Plugin
 type: middleware
-import: ipqs-middleware
-summary: IP Quality Score
+
+import: gitlab.amifactory.network/af-staff/ipqs-middleware
+
+summary: "IP Quality Score Middleware"
+
+testData:
+    ipqsapi-key: "your-ipqs-api-key"
+    response-type: "json"
+    memcache-host: "localhost"
+    memcache-port: "11211"
+    cache-ttl: "1h"
