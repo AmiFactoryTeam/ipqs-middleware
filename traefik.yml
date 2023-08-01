@@ -19,4 +19,4 @@ providers:
 experimental:
   localPlugins:
     ipqs:
-      moduleName: gitlab.amifactory.dev/af-staff/ipqs-middleware
+      moduleName: gitlab.amifactory.network/af-stuff/ipqs-middleware
