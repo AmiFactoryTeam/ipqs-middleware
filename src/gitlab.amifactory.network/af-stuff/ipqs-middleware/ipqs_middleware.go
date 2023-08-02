@@ -78,6 +78,10 @@ func New(ctx context.Context, next http.Handler, config *Config, name string) (h
 		return nil, fmt.Errorf("failed to parse cache ttl: %s", err)
 	}
 
+	if config.RespType == ResponseTypeHtml && config.ErrorPagePath == "" {
+		config.RespType = ResponseTypeJson
+	}
+
 	m := IPQSMiddleware{
 		ctx:           ctx,
 		name:          name,

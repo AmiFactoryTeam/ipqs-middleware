@@ -37,7 +37,8 @@ services:
       # traefik.http.middlewares.<middleware_name>.plugin.<plugin_name>.<config_name>=<config_value>
       - "traefik.http.middlewares.ipqs-middleware.plugin.ipqs"
       - "traefik.http.middlewares.ipqs-middleware.plugin.ipqs.ipqsapiKey=VCHGLq4UIsN9zOegXUySYD9q7XxdRHE5"
-      - "traefik.http.middlewares.ipqs-middleware.plugin.ipqs.respType=json"
+      - "traefik.http.middlewares.ipqs-middleware.plugin.ipqs.respType=html"
       - "traefik.http.middlewares.ipqs-middleware.plugin.ipqs.memcacheHost=memcached"
       - "traefik.http.middlewares.ipqs-middleware.plugin.ipqs.memcachePort=11211"
       - "traefik.http.middlewares.ipqs-middleware.plugin.ipqs.cacheTTL=1h"
+      - "traefik.http.middlewares.ipqs-middleware.plugin.ipqs.errorPagePath=/plugins-local/html.html"
