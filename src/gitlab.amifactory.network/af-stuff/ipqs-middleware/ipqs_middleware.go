@@ -26,12 +26,12 @@ const (
 )
 
 type Config struct {
-	IPQSAPIKey    string       `json:"ipqsapiKey"`
-	RespType      ResponseType `json:"responseType"`
-	MemcacheHost  string       `json:"memcacheHost"`
-	MemcachePort  string       `json:"memcachePort"`
-	CacheTTL      string       `json:"cacheTTL"`
-	ErrorPagePath string       `json:"error-page-path,omitempty"`
+	IPQSAPIKey    string
+	RespType      ResponseType
+	MemcacheHost  string
+	MemcachePort  string
+	CacheTTL      string
+	ErrorPagePath string
 }
 
 type IPQSMiddleware struct {
@@ -58,12 +58,8 @@ type ErrorResponse struct {
 
 func CreateConfig() *Config {
 	return &Config{
-		IPQSAPIKey:    "",
-		RespType:      ResponseTypeJson,
-		MemcacheHost:  "",
-		MemcachePort:  "",
-		CacheTTL:      "1h",
-		ErrorPagePath: "",
+		RespType: ResponseTypeJson,
+		CacheTTL: "1m",
 	}
 }
 
@@ -80,10 +76,6 @@ func New(ctx context.Context, next http.Handler, config *Config, name string) (h
 	ttl, err := time.ParseDuration(config.CacheTTL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse cache ttl: %s", err)
-	}
-
-	if config.RespType == ResponseTypeHtml && config.ErrorPagePath == "" {
-		config.RespType = ResponseTypeJson
 	}
 
 	m := IPQSMiddleware{
