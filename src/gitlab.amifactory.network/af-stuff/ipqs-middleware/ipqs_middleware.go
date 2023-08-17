@@ -3,6 +3,7 @@ package ipqs_middleware
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"html/template"
 	"io"
 	"net"
@@ -138,24 +139,26 @@ func (m *IPQSMiddleware) isTrustedIP(ip string) bool {
 	res, err := m.storage.Get(keyIP)
 	if err != nil {
 		os.Stderr.WriteString(fmt.Sprintf("Err %v", err))
-		switch err {
-		case ErrKeyIsMissed:
+		switch {
+		case errors.Is(err, ErrKeyIsMissed):
 			ipqsResult, err := m.fetchIPQS(ip)
 			if err != nil {
 				os.Stderr.WriteString(fmt.Sprintf("Failed to fetch IPQS record: %s", err))
 				return true
 			}
-			var rating string
-			countryIsInWhiteList := false
 
-			for _, country := range m.whiteList {
-				if country == ipqsResult.Country {
-					countryIsInWhiteList = true
-					break
+			if m.isWhiteListed(ipqsResult.Country) {
+				err = m.storage.Set(keyIP, Acceptable, m.cacheTTL)
+				if err != nil {
+					os.Stderr.WriteString(fmt.Sprintf("Failed to set cache: %s", err))
 				}
+
+				return true
 			}
 
-			if ipqsResult.FraudScore <= 75 && !ipqsResult.VPN && !ipqsResult.Tor && !ipqsResult.Proxy && countryIsInWhiteList {
+			var rating string
+
+			if ipqsResult.FraudScore <= 75 && !ipqsResult.VPN && !ipqsResult.Tor && !ipqsResult.Proxy {
 				rating = Acceptable
 			} else {
 				rating = NotAcceptable
@@ -239,4 +242,13 @@ func (m *IPQSMiddleware) sendHTMLErrorResponse(w http.ResponseWriter, statusCode
 	}
 	w.WriteHeader(statusCode)
 	return nil
+}
+
+func (m *IPQSMiddleware) isWhiteListed(countryCode string) bool {
+	for _, country := range m.whiteList {
+		if country == countryCode {
+			return true
+		}
+	}
+	return false
 }
