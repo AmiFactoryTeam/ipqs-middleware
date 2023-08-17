@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"io"
 	"net"
+	"strings"
 	"time"
 
 	"fmt"
@@ -28,6 +29,7 @@ const (
 type Config struct {
 	IPQSAPIKey    string
 	RespType      ResponseType
+	Whitelist     string
 	MemcacheHost  string
 	MemcachePort  string
 	CacheTTL      string
@@ -39,6 +41,7 @@ type IPQSMiddleware struct {
 	next          http.Handler
 	ctx           context.Context
 	ipqsAPIKey    string
+	whiteList     []string
 	cacheTTL      time.Duration
 	respType      ResponseType
 	storage       Storage
@@ -46,10 +49,11 @@ type IPQSMiddleware struct {
 }
 
 type IPQSRecord struct {
-	FraudScore int  `json:"fraud_score"`
-	VPN        bool `json:"vpn"`
-	Tor        bool `json:"tor"`
-	Proxy      bool `json:"proxy"`
+	FraudScore int    `json:"fraud_score"`
+	VPN        bool   `json:"vpn"`
+	Tor        bool   `json:"tor"`
+	Proxy      bool   `json:"proxy"`
+	Country    string `json:"country_code"`
 }
 
 type ErrorResponse struct {
@@ -82,11 +86,14 @@ func New(ctx context.Context, next http.Handler, config *Config, name string) (h
 		config.RespType = ResponseTypeJson
 	}
 
+	whiteList := strings.Split(config.Whitelist, ",")
+
 	m := IPQSMiddleware{
 		ctx:           ctx,
 		name:          name,
 		next:          next,
 		respType:      config.RespType,
+		whiteList:     whiteList,
 		ipqsAPIKey:    config.IPQSAPIKey,
 		cacheTTL:      ttl,
 		storage:       storage,
@@ -139,8 +146,16 @@ func (m *IPQSMiddleware) isTrustedIP(ip string) bool {
 				return true
 			}
 			var rating string
+			countryIsInWhiteList := false
 
-			if ipqsResult.FraudScore <= 75 && !ipqsResult.VPN && !ipqsResult.Tor && !ipqsResult.Proxy {
+			for _, country := range m.whiteList {
+				if country == ipqsResult.Country {
+					countryIsInWhiteList = true
+					break
+				}
+			}
+
+			if ipqsResult.FraudScore <= 75 && !ipqsResult.VPN && !ipqsResult.Tor && !ipqsResult.Proxy && countryIsInWhiteList {
 				rating = Acceptable
 			} else {
 				rating = NotAcceptable
@@ -149,8 +164,8 @@ func (m *IPQSMiddleware) isTrustedIP(ip string) bool {
 			if err != nil {
 				os.Stderr.WriteString(fmt.Sprintf("Failed to set cache: %s", err))
 			}
-			return rating == Acceptable
 
+			return rating == Acceptable
 		default:
 			os.Stderr.WriteString(fmt.Sprintf("Failed to get cache: %s", err))
 			return true
