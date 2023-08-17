@@ -3,9 +3,11 @@ package ipqs_middleware
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"html/template"
 	"io"
 	"net"
+	"strings"
 	"time"
 
 	"fmt"
@@ -28,6 +30,7 @@ const (
 type Config struct {
 	IPQSAPIKey    string
 	RespType      ResponseType
+	Whitelist     string
 	MemcacheHost  string
 	MemcachePort  string
 	CacheTTL      string
@@ -39,6 +42,7 @@ type IPQSMiddleware struct {
 	next          http.Handler
 	ctx           context.Context
 	ipqsAPIKey    string
+	whiteList     []string
 	cacheTTL      time.Duration
 	respType      ResponseType
 	storage       Storage
@@ -46,10 +50,11 @@ type IPQSMiddleware struct {
 }
 
 type IPQSRecord struct {
-	FraudScore int  `json:"fraud_score"`
-	VPN        bool `json:"vpn"`
-	Tor        bool `json:"tor"`
-	Proxy      bool `json:"proxy"`
+	FraudScore int    `json:"fraud_score"`
+	VPN        bool   `json:"vpn"`
+	Tor        bool   `json:"tor"`
+	Proxy      bool   `json:"proxy"`
+	Country    string `json:"country_code"`
 }
 
 type ErrorResponse struct {
@@ -82,11 +87,14 @@ func New(ctx context.Context, next http.Handler, config *Config, name string) (h
 		config.RespType = ResponseTypeJson
 	}
 
+	whiteList := strings.Split(config.Whitelist, ",")
+
 	m := IPQSMiddleware{
 		ctx:           ctx,
 		name:          name,
 		next:          next,
 		respType:      config.RespType,
+		whiteList:     whiteList,
 		ipqsAPIKey:    config.IPQSAPIKey,
 		cacheTTL:      ttl,
 		storage:       storage,
@@ -131,13 +139,23 @@ func (m *IPQSMiddleware) isTrustedIP(ip string) bool {
 	res, err := m.storage.Get(keyIP)
 	if err != nil {
 		os.Stderr.WriteString(fmt.Sprintf("Err %v", err))
-		switch err {
-		case ErrKeyIsMissed:
+		switch {
+		case errors.Is(err, ErrKeyIsMissed):
 			ipqsResult, err := m.fetchIPQS(ip)
 			if err != nil {
 				os.Stderr.WriteString(fmt.Sprintf("Failed to fetch IPQS record: %s", err))
 				return true
 			}
+
+			if m.isWhiteListed(ipqsResult.Country) {
+				err = m.storage.Set(keyIP, Acceptable, m.cacheTTL)
+				if err != nil {
+					os.Stderr.WriteString(fmt.Sprintf("Failed to set cache: %s", err))
+				}
+
+				return true
+			}
+
 			var rating string
 
 			if ipqsResult.FraudScore <= 75 && !ipqsResult.VPN && !ipqsResult.Tor && !ipqsResult.Proxy {
@@ -149,8 +167,8 @@ func (m *IPQSMiddleware) isTrustedIP(ip string) bool {
 			if err != nil {
 				os.Stderr.WriteString(fmt.Sprintf("Failed to set cache: %s", err))
 			}
-			return rating == Acceptable
 
+			return rating == Acceptable
 		default:
 			os.Stderr.WriteString(fmt.Sprintf("Failed to get cache: %s", err))
 			return true
@@ -224,4 +242,13 @@ func (m *IPQSMiddleware) sendHTMLErrorResponse(w http.ResponseWriter, statusCode
 	}
 	w.WriteHeader(statusCode)
 	return nil
+}
+
+func (m *IPQSMiddleware) isWhiteListed(countryCode string) bool {
+	for _, country := range m.whiteList {
+		if country == countryCode {
+			return true
+		}
+	}
+	return false
 }
